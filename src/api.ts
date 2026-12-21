@@ -13,6 +13,8 @@ export function createApi(clock: Clock = systemClock): Api {
   // Almacén en memoria con dos índices, para buscar en O(1) por cualquiera de los dos tokens.
   const byAccess = new Map<string, Session>();
   const byRefresh = new Map<string, Session>();
+  // Sesiones vivas de cada persona, para cerrarlas todas con /logout-all sin recorrer todo el almacén.
+  const byUser = new Map<string, Set<Session>>();
 
   // Borra las sesiones con el refresh token caducado (nadie puede volver a usarlas),
   // como mucho una vez por minuto, para que la memoria no crezca sin límite.
@@ -27,11 +29,17 @@ export function createApi(clock: Clock = systemClock): Api {
   function save(session: Session): void {
     byAccess.set(session.accessToken, session);
     byRefresh.set(session.refreshToken, session);
+    let sessions = byUser.get(session.userId);
+    if (!sessions) byUser.set(session.userId, (sessions = new Set()));
+    sessions.add(session);
   }
 
   function forget(session: Session): void {
     byAccess.delete(session.accessToken);
     byRefresh.delete(session.refreshToken);
+    const sessions = byUser.get(session.userId);
+    sessions?.delete(session);
+    if (sessions?.size === 0) byUser.delete(session.userId);
   }
 
   // Solo "Authorization: Bearer <token>" (el esquema no distingue mayúsculas, RFC 6750).
@@ -90,6 +98,16 @@ export function createApi(clock: Clock = systemClock): Api {
       const session = authenticate(req);
       if (!session) return unauthorized();
       forget(session);
+      return Response.json({ loggedOut: true });
+    }
+
+    // Cierra todas las sesiones de quien llama (p. ej. perdió el móvil): todos sus access y refresh
+    // tokens dejan de valer, también los de sesiones renovadas con /refresh, porque /refresh mueve
+    // la sesión dentro del índice byUser. No toca a otras personas; luego puede volver a hacer login.
+    if (req.method === "POST" && url.pathname === "/logout-all") {
+      const session = authenticate(req);
+      if (!session) return unauthorized();
+      for (const s of [...(byUser.get(session.userId) ?? [])]) forget(s);
       return Response.json({ loggedOut: true });
     }
 

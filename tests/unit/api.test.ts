@@ -129,3 +129,54 @@ describe("/logout", () => {
     expect(api.sessionCount()).toBe(0);
   });
 });
+
+describe("/logout-all", () => {
+  type Api = ReturnType<typeof createApi>;
+  async function loginFull(api: Api, userId: string) {
+    const res = await api.handle(
+      new Request("http://test/login", { method: "POST", body: JSON.stringify({ userId }) }),
+    );
+    return (await res.json()) as { accessToken: string; refreshToken: string };
+  }
+  const logoutAll = (api: Api, authorization: string, method = "POST") =>
+    api.handle(new Request("http://test/logout-all", { method, headers: { authorization } }));
+  const refresh = (api: Api, refreshToken: string) =>
+    api.handle(
+      new Request("http://test/refresh", { method: "POST", body: JSON.stringify({ refreshToken }) }),
+    );
+
+  test("cierra también sesiones inactivas con el access token caducado y las borra de memoria", async () => {
+    let t = 0;
+    const api = createApi({ now: () => t });
+    const olvidada = await loginFull(api, "ana"); // p. ej. el móvil perdido, sin usarse desde hace días
+    await loginFull(api, "bea");
+    t = 3 * 24 * 60 * 60 * 1000;
+    const actual = await loginFull(api, "ana");
+    expect(api.sessionCount()).toBe(3);
+
+    expect((await logoutAll(api, `Bearer ${actual.accessToken}`)).status).toBe(200);
+    expect((await refresh(api, olvidada.refreshToken)).status).toBe(401);
+    expect(api.sessionCount()).toBe(1);
+  });
+
+  test("tras el barrido de sesiones caducadas sigue funcionando", async () => {
+    let t = 0;
+    const api = createApi({ now: () => t });
+    await loginFull(api, "ana");
+    t = REFRESH_TTL_MS; // la primera sesión caduca y el barrido la borra
+    const nueva = await loginFull(api, "ana");
+    const otra = await loginFull(api, "ana");
+    expect(api.sessionCount()).toBe(2);
+    expect((await logoutAll(api, `Bearer ${nueva.accessToken}`)).status).toBe(200);
+    expect((await refresh(api, otra.refreshToken)).status).toBe(401);
+    expect(api.sessionCount()).toBe(0);
+  });
+
+  test("solo con POST y el esquema Bearer", async () => {
+    const api = createApi({ now: () => 0 });
+    const s = await loginFull(api, "ana");
+    expect((await logoutAll(api, `Bearer ${s.accessToken}`, "GET")).status).toBe(404);
+    expect((await logoutAll(api, s.accessToken)).status).toBe(401);
+    expect(api.sessionCount()).toBe(1);
+  });
+});

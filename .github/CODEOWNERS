@@ -1,0 +1,18 @@
+# Lo que decide qué se puede mergear lo revisa una persona.
+# Solo bloquea si la protección de rama exige "Require review from Code Owners".
+# Sustituye @your-org/your-team por tu usuario o equipo.
+/.github/            @your-org/your-team
+/.claude/            @your-org/your-team
+/scripts/check.sh    @your-org/your-team
+/tests/acceptance/   @your-org/your-team
+/REVIEW.md           @your-org/your-team
+/CLAUDE.md           @your-org/your-team
+/package.json        @your-org/your-team
+/bun.lock            @your-org/your-team
+/tsconfig.json       @your-org/your-team
+/bunfig.toml         @your-org/your-team
+
+# Rutas arriesgadas: siempre con revisión humana, aunque el cambio parezca pequeño.
+# El nivel de revisión lo deciden estas rutas, no quien abre el PR.
+/src/session.ts      @your-org/your-team
+/src/api.ts          @your-org/your-team

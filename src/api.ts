@@ -83,6 +83,16 @@ export function createApi(clock: Clock = systemClock): Api {
       return Response.json(next);
     }
 
+    // Cierra la sesión del access token: el access token y el refresh token dejan de valer.
+    // Pasa por authenticate como cualquier ruta protegida; con el access token caducado, el
+    // cliente renueva primero con /refresh y luego hace logout. Solo toca esta sesión.
+    if (req.method === "POST" && url.pathname === "/logout") {
+      const session = authenticate(req);
+      if (!session) return unauthorized();
+      forget(session);
+      return Response.json({ loggedOut: true });
+    }
+
     if (req.method === "GET" && url.pathname === "/me") {
       const session = authenticate(req);
       if (!session) return unauthorized();
